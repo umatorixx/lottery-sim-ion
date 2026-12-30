@@ -11,7 +11,7 @@
 :root {
   --ink: #12264a;
   --ink-soft: #52648a;
-  --sea: #cfeaf8;
+  --sea: #ffffff; /* 未選択時の背景。メンバーを選ぶとその色で上書きされる */
   --sea-deep: #2a7fc0;
   --paper: #fffdf7;
   --line: #c9d8ea;
@@ -31,6 +31,7 @@ body {
   color: var(--ink);
   line-height: 1.6;
   background-color: var(--sea);
+  transition: background-color .35s;
   background-image:
     linear-gradient(rgba(255,255,255,.38) 50%, transparent 50%),
     linear-gradient(90deg, rgba(255,255,255,.38) 50%, transparent 50%);
@@ -47,6 +48,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .mast::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 26px;
   background: var(--sea);
+  transition: background-color .35s;
   -webkit-mask: radial-gradient(18px at 50% 0, transparent 97%, #000) 50% 0 / 44px 100%;
           mask: radial-gradient(18px at 50% 0, transparent 97%, #000) 50% 0 / 44px 100%;
 }
@@ -98,6 +100,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .pull span { font-size: 12px; font-weight: 700; opacity: .92; }
 .pull:hover { background: var(--pink-dark); }
 .pull:active { transform: translateY(4px); box-shadow: 0 0 0 var(--ink); }
+.pull:disabled, .ghost:disabled { opacity: .4; cursor: not-allowed; }
+.pull:disabled:hover { background: var(--pink); }
+.ghost:disabled:hover { background: #fff; color: var(--ink); }
+.pick-first { margin-top: 12px; padding: 8px 12px; border-radius: 10px; background: #fff1f8; border: 2px solid var(--pink); font-weight: 700; font-size: 13.5px; }
+.pick-first[hidden] { display: none; }
 .until { margin-top: 16px; border-top: 2px dashed var(--line); padding-top: 14px; }
 .until-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .ghost {
@@ -200,6 +207,7 @@ table { width: 100%; border-collapse: collapse; }
   .totals .total:last-child { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) {
+  body, .mast::after { transition: none; }
   .tickets.fresh .ticket { animation: none; }
   .pull { transition: none; }
 }
@@ -225,6 +233,7 @@ table { width: 100%; border-collapse: collapse; }
     <div>
       <section class="panel" aria-labelledby="h-draw">
         <h2 id="h-draw">くじを引く<small>1回 ¥1,000</small></h2>
+        <p class="pick-first" id="pick-first">先に上のメンバーから、引くバージョンを選んでください。</p>
         <div class="pulls">
           <button class="pull" data-n="1"><b>1回</b><span>¥1,000</span></button>
           <button class="pull" data-n="10"><b>10回</b><span>¥10,000</span></button>
@@ -329,7 +338,7 @@ table { width: 100%; border-collapse: collapse; }
   const yen = n => '¥' + n.toLocaleString('ja-JP');
   const pct = (x, d = 1) => (x * 100).toFixed(d) + '%';
 
-  const state = { ver: 3, draws: 0, grade: {}, item: {} };
+  const state = { ver: null, draws: 0, grade: {}, item: {} }; // ver: 選んだメンバーの番号(未選択は null)
   function clearLog() {
     state.draws = 0;
     GRADES.forEach(g => { state.grade[g.id] = 0; });
@@ -363,7 +372,15 @@ table { width: 100%; border-collapse: collapse; }
     $('crew').innerHTML = MEMBERS.map((m, i) =>
       `<button class="crew-btn${m.light ? ' light' : ''}" style="--c:${m.color}" data-ver="${i}" aria-pressed="${i === state.ver}">${m.name}</button>`
     ).join('');
-    document.documentElement.style.setProperty('--oshi', MEMBERS[state.ver].color);
+    const picked = state.ver !== null;
+    const root = document.documentElement.style;
+    if (picked) {
+      const c = MEMBERS[state.ver].color;
+      root.setProperty('--oshi', c);
+      root.setProperty('--sea', `color-mix(in srgb, ${c} 34%, #fff)`);
+    }
+    $('pick-first').hidden = picked;
+    document.querySelectorAll('.pull, [data-until]').forEach(b => { b.disabled = !picked; });
   }
 
   function ticketHTML(t, i) {
@@ -403,7 +420,6 @@ table { width: 100%; border-collapse: collapse; }
         <td class="num">${pct(theory)}</td></tr>`;
     }).join('');
 
-    const me = MEMBERS[state.ver];
     $('oshi-row').innerHTML = GRADES.filter(g => !g.random).map(g => {
       const c = state.grade[g.id];
       return `<div class="oshi-cell${c ? ' got' : ''}"><span>${g.id}賞 ${g.name}</span><b class="num">${c}</b></div>`;
@@ -412,11 +428,11 @@ table { width: 100%; border-collapse: collapse; }
       `<tr class="${i === state.ver ? 'oshi' : ''}"><th scope="row" style="--m:${m.color}"><i></i>${m.name}${i === state.ver ? '(推し)' : ''}</th>` +
       RANDOM.map(g => { const c = state.item[g.id][i]; return `<td class="num${c ? '' : ' zero'}">${c}</td>`; }).join('') + '</tr>'
     ).join('');
-    $('h-hold').textContent = `手に入れたグッズ(${me.name}ver.)`;
+    $('h-hold').textContent = state.ver === null ? '手に入れたグッズ' : `手に入れたグッズ(${MEMBERS[state.ver].name}ver.)`;
   }
 
   function renderOdds() {
-    const me = MEMBERS[state.ver].name;
+    const me = state.ver === null ? '推し' : MEMBERS[state.ver].name;
     const rows = GRADES.map(g => ({
       label: g.random ? `${g.id}賞 ${me}の${g.short}` : `${g.id}賞 ${g.name}`,
       p: g.rate / 1000 / (g.random ? MEMBERS.length : 1),
